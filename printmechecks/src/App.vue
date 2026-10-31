@@ -4,7 +4,7 @@ import { RouterLink, RouterView } from 'vue-router'
 
 <template>
 
-    <div class="container">
+    <div class="container d-print-none">
         <div style="padding-bottom: 20px; padding-top: 20px;">
             <img src="@/assets/pmc.png"  />
         </div>
