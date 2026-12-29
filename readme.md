@@ -57,3 +57,29 @@ npm run dev
 
 Then go to http://localhost:5173/ in your browser to start printing
 
+### Prefill from Dashlane
+
+Needs the [Dashlane CLI](https://cli.dashlane.com/) (`dcli`).
+
+1. Save a Dashlane note containing `{"routingNumber": "...", "accountNumber": "..."}`.
+2. Create `printmechecks/.env.local` (git-ignored, no bank numbers):
+
+   ```sh
+   DASHLANE_NOTE="Your Note Title"
+   VITE_FIRST_CHECK_NUMBER="101"
+   VITE_CHECK_NAME="Jane Doe"
+   VITE_CHECK_MEMO="Rent"
+   VITE_HOLDER_NAME="John Smith"
+   VITE_HOLDER_ADDRESS="123 Main St, New York, NY 10001"
+   VITE_BANK_NAME="Bank Name"
+   VITE_BANK_CITY="New York"
+   VITE_BANK_STATE="NY"
+   ```
+
+3. Run `dcli sync`, then `npm run dev:bank`.
+
+- URL overrides: `?name=`, `?memo=`, `?number=`.
+- The check number increments after each print, including canceled ones. Reload between checks.
+- Bank numbers stay in dev server memory, readable by local processes. Stop the server when done.
+- **Save to History** writes the full check, bank numbers included, to `localStorage` in plain text.
+

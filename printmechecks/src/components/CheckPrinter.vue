@@ -1,4 +1,8 @@
 <template>
+    <div class="col-md-3 d-print-none" style="margin-bottom: 20px;">
+        <label for="amount" class="form-label">Amount</label>
+        <input type="text" inputmode="decimal" autocomplete="off" class="form-control form-control-lg" id="amount" v-model="check.amount" @focus="$event.target.select()">
+    </div>
     <div class="wrapper" id="wrapper" style="position: relative;">
         <div class="check-box" id="check-box">
             <div style="position: relative;" id="check-box-print">
@@ -121,10 +125,6 @@
                 </div>
             </form>
             <form class="row g-3" style="margin-top: 30px; border-top: 1px solid #e7e7e7;">
-                <div class="col-md-2">
-                    <label for="inputEmail4" class="form-label">Amount</label>
-                    <input type="email" class="form-control" id="inputEmail4" v-model="check.amount">
-                </div>
                 <div class="col-md-6">
                     <label for="inputZip" class="form-label">Pay To</label>
                     <input type="text" class="form-control" v-model="check.payTo">
@@ -145,10 +145,12 @@
 import print from 'print-js';
 import { ToWords } from 'to-words';
 import { ref, reactive, nextTick, watch, onMounted, onUnmounted } from 'vue'
-import { formatMoney, parseMoney } from '../utilities.ts'
+import { useRoute } from 'vue-router'
+import { formatMoney, parseMoney, checkFromEnv, checkFromQuery, nextCheckNumber, highestCheckNumber } from '../utilities.ts'
 import { useAppStore } from '../stores/app.ts'
 
 const state = useAppStore()
+const route = useRoute()
 
 const toWordsTool = new ToWords({ localeCode: 'en-US' });
 
@@ -198,9 +200,31 @@ function genNewCheck () {
     return check
 }
 
-const check = reactive(
-    genNewCheck()
+// The DEV guard keeps the .env.local values out of production builds.
+const configured = import.meta.env.DEV ? checkFromEnv(import.meta.env) : {}
+
+const LAST_NUMBER_KEY = 'lastCheckNumber'
+const nextNumber = nextCheckNumber(
+    import.meta.env.DEV ? import.meta.env.VITE_FIRST_CHECK_NUMBER : undefined,
+    localStorage.getItem(LAST_NUMBER_KEY)
 )
+
+const check = reactive(
+    Object.assign(
+        genNewCheck(),
+        configured,
+        nextNumber ? { checkNumber: nextNumber } : {},
+        checkFromQuery(route.query)
+    )
+)
+
+// Browsers fire afterprint for canceled prints too; a skipped number beats a duplicate.
+function rememberCheckNumber () {
+    const highest = highestCheckNumber(check.checkNumber, localStorage.getItem(LAST_NUMBER_KEY))
+    if (highest) {
+        localStorage.setItem(LAST_NUMBER_KEY, String(highest))
+    }
+}
 
 const line = ref(null)
 const printBackground = ref(true)
@@ -220,7 +244,21 @@ function handlePrintShortcut(event: KeyboardEvent) {
     }
 }
 
+async function loadBankDetails () {
+    const response = await fetch('/bank-details')
+    if (!response.ok) {
+        return
+    }
+    const bank = await response.json()
+    check.routingNumber = bank.routingNumber
+    check.bankAccountNumber = bank.accountNumber
+}
+
 onMounted(() => {
+    // A check opened from History keeps its own bank numbers.
+    if (import.meta.env.DEV && !state.check) {
+        loadBankDetails()
+    }
     if (state.check) {
         check.accountHolderName = state.check.accountHolderName
         check.accountHolderAddress = state.check.accountHolderAddress
@@ -241,10 +279,12 @@ onMounted(() => {
     state.check = null
 
     window.addEventListener('keydown', handlePrintShortcut);
+    window.addEventListener('afterprint', rememberCheckNumber);
 });
 
 onUnmounted(() => {
     window.removeEventListener('keydown', handlePrintShortcut);
+    window.removeEventListener('afterprint', rememberCheckNumber);
 });
 
 </script>
