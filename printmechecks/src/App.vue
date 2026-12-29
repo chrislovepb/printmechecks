@@ -12,9 +12,6 @@ import { RouterLink, RouterView } from 'vue-router'
             <li class="nav-item">
                 <RouterLink to="/" class="nav-link" :class="{'active': $route.path == '/'}">Check</RouterLink>
             </li>
-            <li class="nav-item">
-                <RouterLink to="/history" class="nav-link" :class="{'active': $route.path == '/history'}">History</RouterLink>
-            </li>
         </ul>
       <nav>
       </nav>

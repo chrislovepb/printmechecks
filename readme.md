@@ -57,6 +57,28 @@ npm run dev
 
 Then go to http://localhost:5173/ in your browser to start printing
 
+### Printing
+
+Prints an 8.5 x 3.5 in check at the top of a letter page. Use check-on-top stock.
+
+1. Enter the amount and click **Print**. Errors must be fixed first.
+2. In the print dialog: Letter, portrait, scale 100% (not "Fit to page"), headers and footers off.
+3. For the endorsement on the back, print two-sided, long edge. Otherwise turn off **Print back**.
+4. Turn off **Print background** if your stock already has one.
+5. Test on plain paper and compare the bank line with a real check. Shred the test.
+
+Mobile deposit works from a photo, so regular ink is fine. For paper deposits, some banks require magnetic (MICR) toner.
+
+### No check history
+
+Check history was removed for security: it stored routing and account numbers in `localStorage` in plain text. Only the last check number is saved now.
+
+Used an older version? Erase saved checks from the browser console on the app's page (can't be undone):
+
+```js
+localStorage.removeItem('checkList')
+```
+
 ### Prefill from Dashlane
 
 Needs the [Dashlane CLI](https://cli.dashlane.com/) (`dcli`).
@@ -79,7 +101,5 @@ Needs the [Dashlane CLI](https://cli.dashlane.com/) (`dcli`).
 3. Run `dcli sync`, then `npm run dev:bank`.
 
 - URL overrides: `?name=`, `?memo=`, `?number=`.
-- The check number increments after each print, including canceled ones. Reload between checks.
+- The check number increments after each print, including canceled ones.
 - Bank numbers stay in dev server memory, readable by local processes. Stop the server when done.
-- **Save to History** writes the full check, bank numbers included, to `localStorage` in plain text.
-

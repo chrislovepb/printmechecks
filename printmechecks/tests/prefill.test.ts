@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { bankDetails } from '../bank-details.ts'
-import { checkFromEnv, checkFromQuery, highestCheckNumber, nextCheckNumber } from '../src/utilities.ts'
+import { checkFromEnv, checkFromQuery, highestCheckNumber, nextCheckNumber, validateCheck } from '../src/utilities.ts'
+
+const VALID = {
+  amount: '1,250.00', payTo: 'Jane Doe', date: '12/29/2026', checkNumber: 101,
+  accountHolderName: 'John Smith', accountHolderAddress: '1 Main St', bankName: 'Test Bank',
+  routingNumber: '022303659', bankAccountNumber: '000123-456'
+}
 
 const NOTE = '{"routingNumber": "022303659","accountNumber": "000123456789"}'
 
@@ -60,6 +66,33 @@ test('check number takes the higher of first and last printed + 1', () => {
 test('reprinting an old check does not move the count back', () => {
   assert.equal(highestCheckNumber('99', '105'), 105)
   assert.equal(highestCheckNumber(106, '105'), 106)
+})
+
+test('a complete check is valid', () => {
+  for (const amount of ['1,250.00', '$1250', '0.01']) {
+    assert.deepEqual(validateCheck({ ...VALID, amount }), [], amount)
+  }
+})
+
+test('each bad field gives exactly one error', () => {
+  const bad: [string, unknown, RegExp][] = [
+    ...['', '0', '0.00', '1,25', '12.345', '-5', 'abc'].map((v): [string, unknown, RegExp] => ['amount', v, /^Amount/]),
+    ['payTo', ' ', /^Pay To/],
+    ['date', '', /^Date/],
+    ['checkNumber', '10a', /^Check Number/],
+    ['accountHolderName', '', /^Account Holder/],
+    ['accountHolderAddress', '123 Cherry Tree Lane', /^Address/],
+    ['bankName', 'Bank Name, INC', /^Bank Name/],
+    ['routingNumber', '022303658', /^Routing/],
+    ['routingNumber', '12345', /^Routing/],
+    ['bankAccountNumber', '', /^Account #/],
+    ['bankAccountNumber', '000000000000', /sample/]
+  ]
+  for (const [field, value, message] of bad) {
+    const errors = validateCheck({ ...VALID, [field]: value })
+    assert.equal(errors.length, 1, `${field}=${value}`)
+    assert.match(errors[0], message)
+  }
 })
 
 test('bank details go only to the local page', () => {

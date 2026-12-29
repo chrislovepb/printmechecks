@@ -1,9 +1,23 @@
 <template>
-    <div class="col-md-3 d-print-none" style="margin-bottom: 20px;">
-        <label for="amount" class="form-label">Amount</label>
-        <input type="text" inputmode="decimal" autocomplete="off" class="form-control form-control-lg" id="amount" v-model="check.amount" @focus="$event.target.select()">
+    <div class="row g-3 align-items-end d-print-none" style="margin-bottom: 20px;">
+        <div class="col-md-3">
+            <label for="amount" class="form-label">Amount</label>
+            <input type="text" inputmode="decimal" autocomplete="off" class="form-control form-control-lg" id="amount" ref="amountInput" v-model="check.amount" @focus="($event.target as HTMLInputElement).select()">
+        </div>
+        <div class="col-auto">
+            <button type="button" class="btn btn-primary btn-lg" @click="printCheck">Print (Ctrl + P)</button>
+        </div>
     </div>
-    <div class="wrapper" id="wrapper" style="position: relative;">
+    <div v-if="showErrors && errors.length" class="alert alert-danger d-print-none" role="alert">
+        <strong>Fix these before printing:</strong>
+        <ul class="mb-0"><li v-for="error in errors" :key="error">{{ error }}</li></ul>
+    </div>
+    <!-- Replaces the check on paper when printing from the browser menu skips printCheck. -->
+    <div v-if="errors.length" class="d-none d-print-block" style="padding: 1in;">
+        <strong>Check not printed:</strong>
+        <ul><li v-for="error in errors" :key="error">{{ error }}</li></ul>
+    </div>
+    <div class="wrapper" :class="{'d-print-none': errors.length}" id="wrapper" style="position: relative;">
         <div class="check-box" id="check-box">
             <div style="position: relative;" id="check-box-print">
                 <div class="check-border" :class="{'no-print-bg': !printBackground}" style="position: absolute; top: 0; left: 0"></div>
@@ -61,7 +75,6 @@
             <div class="alert alert-primary" role="alert">
                 <strong>Print with "Two-sided: Long edge" to put the back behind the check.</strong>
             </div>
-            <button type="button" style="float: right;" class="btn btn-primary" @click="printCheck">Print (Ctrl + P)</button>
             <div class="form-check form-switch">
                 <input class="form-check-input" type="checkbox" id="printBackground" v-model="printBackground">
                 <label class="form-check-label" for="printBackground">Print background</label>
@@ -134,22 +147,16 @@
                     <input type="email" class="form-control" id="inputEmail4" v-model="check.date">
                 </div>
             </form>
-            <div class="col-12" style="margin-top: 30px;">
-                <button type="button" class="btn btn-primary" @click="saveToHistory">Save to History</button>
-            </div>
         </div>
     </div>
 </template>
 
 <script setup lang="ts">
-import print from 'print-js';
 import { ToWords } from 'to-words';
-import { ref, reactive, nextTick, watch, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, nextTick, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { formatMoney, parseMoney, checkFromEnv, checkFromQuery, nextCheckNumber, highestCheckNumber } from '../utilities.ts'
-import { useAppStore } from '../stores/app.ts'
+import { formatMoney, parseMoney, checkFromEnv, checkFromQuery, nextCheckNumber, highestCheckNumber, validateCheck, type Check } from '../utilities'
 
-const state = useAppStore()
 const route = useRoute()
 
 const toWordsTool = new ToWords({ localeCode: 'en-US' });
@@ -169,35 +176,32 @@ const toWords: (denom: number | string) => string = (denom) => {
 
 // Print layout lives in the @media print block below so Cmd+P matches the button.
 function printCheck () {
+    showErrors.value = true
+    if (errors.value.length) {
+        window.scrollTo({ top: 0 })
+        return
+    }
     window.print();
 }
 
-function saveToHistory () {
-    let checkList = JSON.parse(localStorage.getItem('checkList') || '[]')
-    checkList.push(check)
-    localStorage.setItem('checkList', JSON.stringify(checkList))
-}
-
-function genNewCheck () {
-    let checkList = JSON.parse(localStorage.getItem('checkList') || '[]')
-    let recentCheck = checkList[checkList.length - 1]
-    let check = {}
-    check.accountHolderName = recentCheck?.accountHolderName || 'John Smith'
-    check.accountHolderAddress = recentCheck?.accountHolderAddress || '123 Cherry Tree Lane'
-    check.accountHolderCity = recentCheck?.accountHolderCity || 'New York'
-    check.accountHolderState = recentCheck?.accountHolderState || 'NY'
-    check.accountHolderZip = recentCheck?.accountHolderZip || '10001'
-    check.checkNumber = recentCheck?.checkNumber ? (parseInt(recentCheck?.checkNumber) + 1) : '100'
-    check.date = new Date().toLocaleDateString()
-    check.bankName = recentCheck?.bankName || 'Bank Name, INC'
-    check.bankCity = recentCheck?.bankCity || ''
-    check.bankState = recentCheck?.bankState || ''
-    check.amount = '0.00'
-    check.payTo = 'Michael Johnson'
-    check.memo = recentCheck?.memo || 'Rent'
-    check.routingNumber = recentCheck?.routingNumber || '022303659'
-    check.bankAccountNumber = recentCheck?.bankAccountNumber || '000000000000'
-    return check
+function genNewCheck (): Check {
+    return {
+        accountHolderName: '',
+        accountHolderAddress: '123 Cherry Tree Lane',
+        accountHolderCity: 'New York',
+        accountHolderState: 'NY',
+        accountHolderZip: '10001',
+        checkNumber: '100',
+        date: new Date().toLocaleDateString(),
+        bankName: 'Bank Name, INC',
+        bankCity: '',
+        bankState: '',
+        amount: '',
+        payTo: '',
+        memo: 'Rent',
+        routingNumber: '022303659',
+        bankAccountNumber: '000000000000'
+    }
 }
 
 // The DEV guard keeps the .env.local values out of production builds.
@@ -209,7 +213,7 @@ const nextNumber = nextCheckNumber(
     localStorage.getItem(LAST_NUMBER_KEY)
 )
 
-const check = reactive(
+const check = reactive<Check>(
     Object.assign(
         genNewCheck(),
         configured,
@@ -218,15 +222,21 @@ const check = reactive(
     )
 )
 
+const errors = computed(() => validateCheck({ ...check }))
+const showErrors = ref(false)
+
 // Browsers fire afterprint for canceled prints too; a skipped number beats a duplicate.
-function rememberCheckNumber () {
-    const highest = highestCheckNumber(check.checkNumber, localStorage.getItem(LAST_NUMBER_KEY))
-    if (highest) {
-        localStorage.setItem(LAST_NUMBER_KEY, String(highest))
+function advanceCheckNumber () {
+    if (errors.value.length) {
+        return
     }
+    const highest = highestCheckNumber(check.checkNumber, localStorage.getItem(LAST_NUMBER_KEY))
+    localStorage.setItem(LAST_NUMBER_KEY, String(highest))
+    check.checkNumber = highest + 1
 }
 
-const line = ref(null)
+const amountInput = ref<HTMLInputElement | null>(null)
+const line = ref<HTMLElement | null>(null)
 const printBackground = ref(true)
 const printBack = ref(true)
 
@@ -238,7 +248,7 @@ watch(check, async () => {
 }, { immediate: true })
 
 function handlePrintShortcut(event: KeyboardEvent) {
-    if (event.ctrlKey && event.key === 'p') {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'p') {
         event.preventDefault();
         printCheck();
     }
@@ -255,36 +265,18 @@ async function loadBankDetails () {
 }
 
 onMounted(() => {
-    // A check opened from History keeps its own bank numbers.
-    if (import.meta.env.DEV && !state.check) {
+    if (import.meta.env.DEV) {
         loadBankDetails()
     }
-    if (state.check) {
-        check.accountHolderName = state.check.accountHolderName
-        check.accountHolderAddress = state.check.accountHolderAddress
-        check.accountHolderCity = state.check.accountHolderCity
-        check.accountHolderState = state.check.accountHolderState
-        check.accountHolderZip = state.check.accountHolderZip
-        check.checkNumber = state.check.checkNumber
-        check.date = state.check.date
-        check.bankName = state.check.bankName
-        check.bankCity = state.check.bankCity || ''
-        check.bankState = state.check.bankState || ''
-        check.amount = state.check.amount
-        check.payTo = state.check.payTo
-        check.memo = state.check.memo
-        check.routingNumber = state.check.routingNumber
-        check.bankAccountNumber = state.check.bankAccountNumber
-    }
-    state.check = null
+    amountInput.value?.focus()
 
     window.addEventListener('keydown', handlePrintShortcut);
-    window.addEventListener('afterprint', rememberCheckNumber);
+    window.addEventListener('afterprint', advanceCheckNumber);
 });
 
 onUnmounted(() => {
     window.removeEventListener('keydown', handlePrintShortcut);
-    window.removeEventListener('afterprint', rememberCheckNumber);
+    window.removeEventListener('afterprint', advanceCheckNumber);
 });
 
 </script>
@@ -445,6 +437,11 @@ label {
     }
     .check-border.no-print-bg {
         background: none;
+    }
+    /* Clears the printer's unprintable margin: 0.17in top, 0.25in sides at the 0.68 scale.
+       The bottom is mid-page, so it stays put, clear of the MICR line. */
+    .check-border::after, .check-back::after {
+        inset: 24px 35px 0.5em;
     }
     .check-back {
         display: block;

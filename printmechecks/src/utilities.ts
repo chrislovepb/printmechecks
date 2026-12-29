@@ -1,3 +1,22 @@
+export interface Check {
+    accountHolderName: string
+    accountHolderAddress: string
+    accountHolderCity: string
+    accountHolderState: string
+    accountHolderZip: string
+    checkNumber: number | string
+    date: string
+    bankName: string
+    bankCity: string
+    bankState: string
+    amount: string
+    payTo: string
+    memo: string
+    routingNumber: string
+    bankAccountNumber: string
+    lineLength?: number
+}
+
 // Accepts "1,250.00" or "$1250" as typed into the form.
 function parseMoney (number: number | string) {
     return Number(String(number).replace(/[$,\s]/g, ''))
@@ -85,5 +104,42 @@ function highestCheckNumber (printed: unknown, lastPrinted: unknown) {
     return Math.max(toCheckNumber(printed), toCheckNumber(lastPrinted))
 }
 
-export { formatMoney, parseMoney, checkFromEnv, checkFromQuery, nextCheckNumber, highestCheckNumber }
+// ABA checksum: digits weighted 3, 7, 1 repeating must total a multiple of 10.
+function isRoutingNumber (value: string) {
+    if (!/^\d{9}$/.test(value) || value === '000000000') {
+        return false
+    }
+    const total = [...value].reduce((sum, digit, i) => sum + Number(digit) * [3, 7, 1][i % 3], 0)
+    return total % 10 === 0
+}
+
+// Returns the reasons a check can't be printed; empty when it's ready.
+function validateCheck (check: Record<string, unknown>) {
+    const value = (field: string) => String(check[field] ?? '').trim()
+    const errors: string[] = []
+
+    const amount = value('amount')
+    if (!/^\$?(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(amount)) {
+        errors.push('Amount must look like 1250.00 or 1,250.00.')
+    } else if (parseMoney(amount) <= 0) {
+        errors.push('Amount must be more than zero.')
+    }
+    if (!value('payTo')) errors.push('Pay To is missing.')
+    if (!value('date')) errors.push('Date is missing.')
+    if (!/^\d+$/.test(value('checkNumber'))) errors.push('Check Number must be digits only.')
+    if (!value('accountHolderName')) errors.push('Account Holder Name is missing.')
+    if (value('accountHolderAddress') === '123 Cherry Tree Lane') errors.push('Address is still the sample.')
+    if (value('bankName') === 'Bank Name, INC') errors.push('Bank Name is still the sample.')
+    if (!isRoutingNumber(value('routingNumber'))) errors.push('Routing # is not a valid 9-digit routing number.')
+
+    const account = value('bankAccountNumber')
+    if (!/^[\d -]*\d[\d -]*$/.test(account)) {
+        errors.push('Account # is missing or has characters other than digits, spaces, and dashes.')
+    } else if (/^[0 -]+$/.test(account)) {
+        errors.push('Account # is still the sample.')
+    }
+    return errors
+}
+
+export { formatMoney, parseMoney, checkFromEnv, checkFromQuery, nextCheckNumber, highestCheckNumber, validateCheck }
 
